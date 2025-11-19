@@ -1,0 +1,132 @@
+// Alias Matter.js modules
+const { Engine, Render, World, Bodies, Events } = Matter;
+
+// Configuration
+const VLAB_WIDTH = 800;
+const VLAB_HEIGHT = 200;
+const DISTANCE_BETWEEN_SENSORS = 1.0; // meters (simulated distance)
+const PIXELS_PER_METER = 200; // Scaling factor for the visual world
+
+// Sensor positions (in pixels)
+const SENSOR_START_X = 100;
+const SENSOR_END_X = SENSOR_START_X + (DISTANCE_BETWEEN_SENSORS * PIXELS_PER_METER);
+
+// Simulation Variables
+let engine, render, vehicle;
+let isRunning = false;
+let startTime = 0;
+let stopTime = 0;
+let timeTakenDisplay = document.getElementById('time-taken');
+let speedDisplay = document.getElementById('speed-display');
+
+function setupWorld() {
+    // 1. Create a Matter.js engine
+    engine = Engine.create();
+    
+    // 2. Create a renderer (using Canvas)
+    const canvasContainer = document.getElementById('canvas-container');
+    render = Render.create({
+        element: canvasContainer,
+        engine: engine,
+        options: {
+            width: VLAB_WIDTH,
+            height: VLAB_HEIGHT,
+            wireframes: false, // Solid bodies
+            background: '#aaccff'
+        }
+    });
+
+    // 3. Create boundaries (ground)
+    const ground = Bodies.rectangle(VLAB_WIDTH / 2, VLAB_HEIGHT - 10, VLAB_WIDTH, 20, { 
+        isStatic: true, 
+        render: { fillStyle: '#666' } 
+    });
+
+    // 4. Create the 'Vehicle' (a simple box)
+    vehicle = Bodies.rectangle(50, VLAB_HEIGHT - 35, 30, 30, { 
+        mass: 1, 
+        inertia: Infinity, // Prevents rotation for simpler motion
+        restitution: 0, 
+        friction: 0.01,
+        render: { fillStyle: 'red' }
+    });
+
+    // 5. Create Sensor markers (thin static bodies)
+    const sensorProps = { isStatic: true, isSensor: true, render: { fillStyle: 'green' } };
+    const sensorStart = Bodies.rectangle(SENSOR_START_X, VLAB_HEIGHT / 2, 5, VLAB_HEIGHT, { ...sensorProps, label: 'startSensor' });
+    const sensorEnd = Bodies.rectangle(SENSOR_END_X, VLAB_HEIGHT / 2, 5, VLAB_HEIGHT, { ...sensorProps, label: 'stopSensor' });
+
+    // 6. Add all bodies to the world
+    World.add(engine.world, [ground, vehicle, sensorStart, sensorEnd]);
+
+    // 7. Run the engine and renderer
+    Engine.run(engine);
+    Render.run(render);
+
+    // Initial positioning and velocity reset
+    resetSimulation();
+}
+
+function resetSimulation() {
+    isRunning = false;
+    startTime = 0;
+    stopTime = 0;
+    
+    // Reset vehicle position and velocity
+    Matter.Body.setPosition(vehicle, { x: 50, y: VLAB_HEIGHT - 35 });
+    Matter.Body.setVelocity(vehicle, { x: 0, y: 0 });
+    Matter.Body.setAngularVelocity(vehicle, 0);
+
+    timeTakenDisplay.textContent = '0.00 s';
+    speedDisplay.textContent = '0.00 m/s';
+
+    document.getElementById('start-btn').disabled = false;
+}
+
+function startExperiment() {
+    if (isRunning) return;
+
+    isRunning = true;
+    document.getElementById('start-btn').disabled = true;
+
+    // Apply a constant velocity (impulse) to the vehicle to start it moving
+    Matter.Body.setVelocity(vehicle, { x: 5, y: 0 }); // 5 pixels per frame velocity
+
+    // Use the Matter.js events system to detect when the vehicle crosses the sensor lines
+    Events.on(engine, 'beforeUpdate', () => {
+        if (!isRunning) return;
+
+        const currentTime = engine.timing.timestamp / 1000; // Time in seconds
+
+        // Sensor 1: Start Time Measurement
+        if (vehicle.position.x > SENSOR_START_X && startTime === 0) {
+            startTime = currentTime;
+            console.log("Start Sensor Triggered:", startTime.toFixed(2));
+        }
+
+        // Sensor 2: Stop Time Measurement
+        if (vehicle.position.x > SENSOR_END_X && stopTime === 0 && startTime !== 0) {
+            stopTime = currentTime;
+            isRunning = false;
+            
+            // Calculate Results
+            const timeDuration = stopTime - startTime;
+            const avgSpeed = DISTANCE_BETWEEN_SENSORS / timeDuration;
+
+            timeTakenDisplay.textContent = timeDuration.toFixed(2) + ' s';
+            speedDisplay.textContent = avgSpeed.toFixed(2) + ' m/s';
+            
+            // Stop the vehicle
+            Matter.Body.setVelocity(vehicle, { x: 0, y: 0 });
+            console.log("Stop Sensor Triggered. Speed:", avgSpeed.toFixed(2));
+        }
+    });
+}
+
+// Attach event listeners
+document.getElementById('start-btn').addEventListener('click', startExperiment);
+document.getElementById('reset-btn').addEventListener('click', resetSimulation);
+document.getElementById('distance-display').textContent = DISTANCE_BETWEEN_SENSORS.toFixed(1) + ' m';
+
+// Initialize the world
+setupWorld();
